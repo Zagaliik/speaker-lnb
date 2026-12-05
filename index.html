@@ -1037,13 +1037,46 @@ function staffVu(m){
     pos: e.pos, photo: m.photo, role_code: m.role_code, ajoute: m.ajoute
   };
 }
+function staffMasque(m){ return !!((S.staffEdit || {})[m.id] || {}).masque; }
+function staffRetires(t){
+  return (t.staff || []).map(staffVu).filter(staffMasque);
+}
 function staffTrie(t){
   return (t.staff || []).map(function(m, i){ var v = staffVu(m); v._i = i; return v; })
+    .filter(function(v){ return !staffMasque(v); })
     .sort(function(a, b){
       var pa = (a.pos != null && a.pos !== "") ? Number(a.pos) : 9999;
       var pb = (b.pos != null && b.pos !== "") ? Number(b.pos) : 9999;
       return pa !== pb ? pa - pb : a._i - b._i;
     });
+}
+
+function retablirStaff(t){
+  dialogue(function(dg, fermer){
+    dg.appendChild(el("h3", null, "Membres retirés"));
+    var body = el("div", "body");
+    body.appendChild(el("p", "msg",
+      "Ils restent dans les données de la LNB : les rétablir les remet dans l'annonce."));
+    var box = el("div", "picklist");
+    staffRetires(t).forEach(function(m){
+      var b = el("button", null);
+      b.appendChild(el("span", "pn", (m.prenom + " " + (m.nom || "").toUpperCase()).trim()));
+      if(m.role) b.appendChild(el("span", "pp", m.role));
+      b.addEventListener("click", function(){
+        delete S.staffEdit[m.id].masque;
+        save(); renderCompo(); renderScript(); fermer(null);
+        toast("Rétabli.");
+      });
+      box.appendChild(b);
+    });
+    body.appendChild(box);
+    dg.appendChild(body);
+    var foot = el("div", "foot");
+    var f = el("button", "btn primary", "Fermer");
+    f.addEventListener("click", function(){ fermer(null); });
+    foot.appendChild(f);
+    dg.appendChild(foot);
+  });
 }
 
 function editerStaff(m, t){
@@ -1075,15 +1108,21 @@ function editerStaff(m, t){
     var foot = el("div", "foot");
     var a = el("button", "btn ghost", "Annuler");
     a.addEventListener("click", function(){ fermer(null); });
-    if(m.ajoute){
-      var sup = el("button", "btn ghost danger", "Retirer");
-      sup.addEventListener("click", function(){
+    var sup = el("button", "btn ghost danger", "Retirer de l'annonce");
+    sup.addEventListener("click", function(){
+      if(m.ajoute){
+        // Ajoute a la main : rien a conserver, on le supprime pour de bon.
         S.extraStaff[t.key] = (S.extraStaff[t.key] || []).filter(function(v){ return v.id !== m.id; });
         delete S.staffEdit[m.id];
-        save(); renderCompo(); renderScript(); fermer(null);
-      });
-      foot.appendChild(sup);
-    }
+      } else {
+        // Officiel : on le masque seulement, pour pouvoir le retablir.
+        var e = (S.staffEdit[m.id] = S.staffEdit[m.id] || {});
+        e.masque = true;
+      }
+      save(); renderCompo(); renderScript(); fermer(null);
+      toast("« " + (m.prenom + " " + m.nom).trim() + " » retiré de l'annonce.");
+    });
+    foot.appendChild(sup);
     var ok = el("button", "btn primary", "Enregistrer");
     ok.addEventListener("click", function(){
       var e = (S.staffEdit[m.id] = S.staffEdit[m.id] || {});
@@ -2493,6 +2532,14 @@ function renderTeam(mount, side, sideLabel){
       sul.appendChild(li);
     });
     st.appendChild(sul);
+
+    var caches = staffRetires(t);
+    if(caches.length){
+      var rb = el("button", "btn sm ghost", caches.length
+        + (caches.length > 1 ? " membres retirés" : " membre retiré") + " — rétablir");
+      rb.addEventListener("click", function(){ retablirStaff(t); });
+      st.appendChild(rb);
+    }
     box.appendChild(st);
   }
 
