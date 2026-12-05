@@ -745,7 +745,8 @@ var S = {
   run:{heure:"20:00", lignes:[]},   // deroule de la rencontre en cours
   staffEdit:{},                     // corrections et rang d'annonce du staff
   notes:[], archives:[],            // bloc-notes et rencontres conservees
-  cats:[], clubs:[], clubActif:null, // categories editables, un modele et une biblio par club
+  cats:[], clubs:[], clubActif:null, // categories editables, un modele par club
+  biblioG:null,                     // bibliotheque commune ; null = migration a faire
   modele:[], biblio:[], runEdit:false,
   arbitres:[], table:[],            // annuaires : identite seulement
   roles:{arb:[], tab:[]},           // affectations propres a la rencontre
