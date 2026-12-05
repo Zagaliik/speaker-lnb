@@ -168,6 +168,11 @@ li.is-five{background:var(--accent-soft)}
 .staff h3{margin:0 0 6px;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
 .staff ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .staff li{font-size:13px;display:flex;gap:8px;align-items:center}
+.staff .rang{font-family:var(--display);font-size:13px;font-weight:700;color:var(--accent);
+  min-width:16px;flex:none;font-variant-numeric:tabular-nums}
+.staff h3 .sp{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
+.staff li{border-radius:6px;padding:2px 4px}
+.staff li:hover{background:var(--surface)}
 .staff .role{color:var(--muted);font-size:11.5px;min-width:112px;flex:none}
 .staff .nmx{flex:1;min-width:0}
 
@@ -738,6 +743,7 @@ var S = {
   extra:{}, extraStaff:{},
   customTeams:[],
   run:{heure:"20:00", lignes:[]},   // deroule de la rencontre en cours
+  staffEdit:{},                     // corrections et rang d'annonce du staff
   notes:[], archives:[],            // bloc-notes et rencontres conservees
   cats:[], clubs:[], clubActif:null, // categories editables, un modele et une biblio par club
   modele:[], biblio:[], runEdit:false,
@@ -1018,6 +1024,81 @@ function resolveTeam(side){
   base.staff = base.staff.concat(S.extraStaff[k] || []);
   return base;
 }
+/* Le staff officiel vient de la LNB : il arrive parfois incomplet, ou dans un ordre
+   qui ne convient pas a l'annonce. Les corrections vivent a part, l'original n'etant
+   jamais ecrase — une mise a jour quotidienne ne les effacera pas. */
+function staffVu(m){
+  var e = (S.staffEdit || {})[m.id] || {};
+  return {
+    id: m.id,
+    prenom: e.prenom != null ? e.prenom : (m.prenom || ""),
+    nom: e.nom != null ? e.nom : (m.nom || ""),
+    role: e.role != null ? e.role : (m.role || ""),
+    pos: e.pos, photo: m.photo, role_code: m.role_code, ajoute: m.ajoute
+  };
+}
+function staffTrie(t){
+  return (t.staff || []).map(function(m, i){ var v = staffVu(m); v._i = i; return v; })
+    .sort(function(a, b){
+      var pa = (a.pos != null && a.pos !== "") ? Number(a.pos) : 9999;
+      var pb = (b.pos != null && b.pos !== "") ? Number(b.pos) : 9999;
+      return pa !== pb ? pa - pb : a._i - b._i;
+    });
+}
+
+function editerStaff(m, t){
+  dialogue(function(dg, fermer){
+    dg.appendChild(el("h3", null, "Membre du staff"));
+    var body = el("div", "body");
+    var ch = {};
+    [["prenom", "Prénom"], ["nom", "Nom"], ["role", "Rôle"]].forEach(function(c){
+      var lab = el("label", "dlab", c[1]);
+      var i = document.createElement("input");
+      i.type = "text"; i.className = "din"; i.value = m[c[0]] || "";
+      lab.appendChild(i); body.appendChild(lab);
+      ch[c[0]] = i;
+    });
+    var lp = el("label", "dlab", "Prononciation");
+    var ip = document.createElement("input");
+    ip.type = "text"; ip.className = "din"; ip.value = S.phon[m.id] || "";
+    ip.placeholder = "ex. ta-bel-LI-ni";
+    lp.appendChild(ip); body.appendChild(lp);
+
+    var lo = el("label", "dlab", "Position dans l'annonce");
+    var io = document.createElement("input");
+    io.type = "number"; io.className = "din"; io.min = "1";
+    io.value = (m.pos != null && m.pos !== "") ? m.pos : "";
+    io.placeholder = "1, 2, 3… — vide : ordre d'origine";
+    lo.appendChild(io); body.appendChild(lo);
+    dg.appendChild(body);
+
+    var foot = el("div", "foot");
+    var a = el("button", "btn ghost", "Annuler");
+    a.addEventListener("click", function(){ fermer(null); });
+    if(m.ajoute){
+      var sup = el("button", "btn ghost danger", "Retirer");
+      sup.addEventListener("click", function(){
+        S.extraStaff[t.key] = (S.extraStaff[t.key] || []).filter(function(v){ return v.id !== m.id; });
+        delete S.staffEdit[m.id];
+        save(); renderCompo(); renderScript(); fermer(null);
+      });
+      foot.appendChild(sup);
+    }
+    var ok = el("button", "btn primary", "Enregistrer");
+    ok.addEventListener("click", function(){
+      var e = (S.staffEdit[m.id] = S.staffEdit[m.id] || {});
+      ["prenom", "nom", "role"].forEach(function(k){ e[k] = ch[k].value.trim(); });
+      var pv = io.value.trim();
+      if(pv) e.pos = parseInt(pv, 10); else delete e.pos;
+      if(ip.value.trim()) S.phon[m.id] = ip.value.trim(); else delete S.phon[m.id];
+      save(); renderCompo(); renderScript(); fermer(null);
+    });
+    foot.appendChild(a); foot.appendChild(ok);
+    dg.appendChild(foot);
+    setTimeout(function(){ ch.prenom.focus(); }, 30);
+  });
+}
+
 function numOf(j){
   var o = S.num[j.id];
   return (o != null && o !== "") ? String(o) : (j.numero || "");
@@ -2394,20 +2475,21 @@ function renderTeam(mount, side, sideLabel){
 
   if(t.staff && t.staff.length){
     var st = el("div", "staff");
-    st.appendChild(el("h3", null, "Staff technique"));
+    var h3 = el("h3", null, "Staff technique");
+    h3.appendChild(el("span", "sp", "   clique un nom pour le corriger ou le placer"));
+    st.appendChild(h3);
     var sul = el("ul");
-    t.staff.forEach(function(m){
+    staffTrie(t).forEach(function(m, rang){
       var li = el("li");
+      li.appendChild(el("span", "rang", String(rang + 1)));
       li.appendChild(el("span", "role", m.role || ""));
-      li.appendChild(el("span", "nmx", m.prenom + " " + (m.nom || "").toUpperCase()));
-      if(m.ajoute){
-        var x = el("button", "btn sm ghost danger", "✕");
-        x.addEventListener("click", function(){
-          S.extraStaff[t.key] = (S.extraStaff[t.key] || []).filter(function(v){ return v.id !== m.id; });
-          save(); renderCompo(); renderScript();
-        });
-        li.appendChild(x);
-      }
+      var nx = el("span", "nmx", (m.prenom + " " + (m.nom || "").toUpperCase()).trim());
+      if(S.phon[m.id]) nx.appendChild(el("span", "phon", "  « " + S.phon[m.id] + " »"));
+      li.appendChild(nx);
+      if(m.ajoute) li.appendChild(el("span", "tagnew", "ajouté"));
+      li.style.setProperty("cursor", "pointer");
+      li.title = "Modifier ce membre du staff";
+      li.addEventListener("click", function(){ editerStaff(m, t); });
       sul.appendChild(li);
     });
     st.appendChild(sul);
@@ -2927,7 +3009,9 @@ function teamSection(m, t, label, step){
   if(t.staff && t.staff.length){
     var b1 = block(step.n++, "Staff", t.staff.length + " personnes");
     var c1 = el("div", "callout");
-    t.staff.forEach(function(s){ c1.appendChild(line({person:s, num:"", sub:s.role, phon:null, stat:""})); });
+    staffTrie(t).forEach(function(s){
+      c1.appendChild(line({person:s, num:"", sub:s.role, phon:S.phon[s.id] || null, stat:""}));
+    });
     b1.appendChild(c1); m.appendChild(b1);
   }
   var subs = subsOf(t);
